@@ -4,6 +4,11 @@ using Avro.Generic;
 using Confluent.Kafka;
 using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
+using Deployagram.Core;
+using Deployagram.Kafka;
+using Deployagram.LoggerClient;
+using Deployagram.Reqnroll;
+using Deployagram.WireMock;
 using Reqnroll;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
@@ -21,13 +26,20 @@ public sealed class BookOverflowSteps
     private int responseStatus;
     private string responseBody = string.Empty;
 
+    // Stops the ClassicBooks stub, and marks the scenario's end on the Collector.
     [AfterScenario]
-    public void StopClassicBooks() => classicBooks.Stop();
+    public async Task FinishScenarioAsync(ScenarioContext scenario, FeatureContext feature)
+    {
+        classicBooks.Stop();
+        await DeployagramTestMarks.MarkEndAsync(feature.FeatureInfo.Title + "." + scenario.ScenarioInfo.Title);
+    }
 
     // Given: ClassicBooks has a book. The application's call to it must ask for JSON.
     [Given("ClassicBooks has the book \"Refactoring\"")]
     public void GivenClassicBooksHasTheBook()
     {
+        // Each ClassicBooks call is reported to the Collector as it is made.
+        new WireMockRecorder(TestRun.Run.Logger!, "BookOverflow", "ClassicBooks").Attach(classicBooks);
         classicBooks
             .Given(Request.Create().WithPath("/ClassicBooks/random").WithHeader("Accept", "application/json").UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody(BookJson));
@@ -40,9 +52,9 @@ public sealed class BookOverflowSteps
         await using var app = await BookOverflowTestServer.StartAsync(new Uri(classicBooks.Url!));
         var url = new Uri($"{app.Url}BookOverflow/suggestion?email={Uri.EscapeDataString(BookOverflowEnvironment.Email)}");
         using var http = new HttpClient();
-        using var response = await http.GetAsync(url);
-        responseStatus = (int)response.StatusCode;
-        responseBody = await response.Content.ReadAsStringAsync();
+        var result = await Inbound.GetAsync(TestRun.Run.Logger!, http, BookOverflowEnvironment.Caller, BookOverflowEnvironment.CalleeName, url);
+        responseStatus = result.Status;
+        responseBody = result.Body;
     }
 
     // Then: the reader gets the book back, as JSON.
@@ -57,7 +69,7 @@ public sealed class BookOverflowSteps
     [Then("the suggestion is published to SuppliedSuggestionsTopic")]
     public void ThenTheSuggestionIsPublishedToSuppliedSuggestionsTopic()
     {
-        var kafka = TestRun.Kafka;
+        var kafka = TestRun.Run.Kafka;
         using var registry = new CachedSchemaRegistryClient(new SchemaRegistryConfig { Url = kafka.SchemaRegistryUrl });
         using var consumer = new ConsumerBuilder<string, byte[]>(new ConsumerConfig
             {
