@@ -39,6 +39,7 @@ src/BookOverflow/                         the application
 schemas/dont_forget_message.avsc          the Avro schema of the message on the topic
 tests/BookOverflow.Tests/
     BookOverflowEnvironment.cs            the names and addresses the tests use
+    BookOverflowRunFixture.cs             starts Deployagram, then Kafka and the Schema Registry, once for the run
     BookOverflowTestServer.cs             runs BookOverflow in-process on a free port
     Features/BookOverflow.feature
     KafkaFixture.cs                       starts Kafka and the Schema Registry in Docker
